@@ -1,5 +1,6 @@
 package com.shadowbase;
 
+import com.shadowbase.audit.AuditLogRepository;
 import com.shadowbase.cli.ShadowBaseCli;
 import com.shadowbase.config.DatabaseConfig;
 import com.shadowbase.metrics.MigrationMetrics;
@@ -85,7 +86,8 @@ public final class ShadowBaseApplication {
             DatabaseConfig databaseConfig, String alterSql, MigrationMetrics metrics)
             throws SQLException, InterruptedException {
         MigrationService.MigrationResult result =
-                new MigrationService(databaseConfig).migrate(alterSql, metrics);
+                new MigrationService(databaseConfig, new AuditLogRepository())
+                        .migrate(alterSql, metrics);
         LOGGER.info("Migration completed for {} -> {}: rowsCopied={}, batches={}, "
                         + "consistent={}, elapsedMs={}",
                 result.tableName(), result.shadowTableName(), result.rowsCopied(),

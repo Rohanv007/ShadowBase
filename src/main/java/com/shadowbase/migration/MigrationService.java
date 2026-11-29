@@ -1,5 +1,6 @@
 package com.shadowbase.migration;
 
+import com.shadowbase.audit.AuditLogRepository;
 import com.shadowbase.config.DatabaseConfig;
 import com.shadowbase.metrics.MigrationMetrics;
 import com.shadowbase.metrics.MigrationPhase;
@@ -18,19 +19,33 @@ public final class MigrationService {
     private static final Logger LOGGER = LoggerFactory.getLogger(MigrationService.class);
     private final DatabaseConfig databaseConfig;
     private final int batchSize;
+    private final AuditLogRepository auditLogRepository;
     private final ThrottleController throttleController = new ThrottleController();
 
     public MigrationService(DatabaseConfig databaseConfig) {
         this(databaseConfig, Objects.requireNonNull(databaseConfig,
-                "databaseConfig must not be null").getMigrationBatchSize());
+                "databaseConfig must not be null").getMigrationBatchSize(),
+                new AuditLogRepository());
+    }
+
+    public MigrationService(DatabaseConfig databaseConfig, AuditLogRepository auditLogRepository) {
+        this(databaseConfig, Objects.requireNonNull(databaseConfig,
+                "databaseConfig must not be null").getMigrationBatchSize(), auditLogRepository);
     }
 
     public MigrationService(DatabaseConfig databaseConfig, int batchSize) {
+        this(databaseConfig, batchSize, new AuditLogRepository());
+    }
+
+    public MigrationService(DatabaseConfig databaseConfig, int batchSize,
+                            AuditLogRepository auditLogRepository) {
         this.databaseConfig = Objects.requireNonNull(databaseConfig,
                 "databaseConfig must not be null");
         if (batchSize <= 0) {
             throw new IllegalArgumentException("batchSize must be a positive integer");
         }
+        this.auditLogRepository = Objects.requireNonNull(auditLogRepository,
+                "auditLogRepository must not be null");
         this.batchSize = batchSize;
     }
 
@@ -62,10 +77,16 @@ public final class MigrationService {
         Objects.requireNonNull(metrics, "metrics must not be null");
         long startNanos = System.nanoTime();
 
+        MigrationRequest request = DdlParser.parse(alterSql);
+        long auditId;
+        try (Connection connection = databaseConfig.getConnection()) {
+            auditLogRepository.initializeAuditTable(connection);
+            auditId = auditLogRepository.recordMigrationStart(connection, request);
+        }
+
+        MigrationResult result;
         try {
-            MigrationRequest request = DdlParser.parse(alterSql);
             metrics.transitionTo(MigrationPhase.PROVISIONING);
-            MigrationResult result;
             try (Connection connection = databaseConfig.getConnection()) {
                 new ShadowTableService().provision(connection, request);
                 TriggerGeneratorService triggerGenerator = new TriggerGeneratorService();
@@ -100,11 +121,23 @@ public final class MigrationService {
                         verification.isConsistent(),
                         (System.nanoTime() - startNanos) / 1_000_000);
             }
-            metrics.complete();
-            return result;
         } catch (SQLException | InterruptedException | RuntimeException failure) {
             metrics.fail();
+            try {
+                recordAuditCompletion(auditId, metrics);
+            } catch (SQLException auditFailure) {
+                failure.addSuppressed(auditFailure);
+            }
             throw failure;
+        }
+        metrics.complete();
+        recordAuditCompletion(auditId, metrics);
+        return result;
+    }
+
+    private void recordAuditCompletion(long auditId, MigrationMetrics metrics) throws SQLException {
+        try (Connection connection = databaseConfig.getConnection()) {
+            auditLogRepository.recordMigrationCompletion(connection, auditId, metrics);
         }
     }
 
