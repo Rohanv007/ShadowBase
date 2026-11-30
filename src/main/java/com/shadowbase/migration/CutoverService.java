@@ -11,6 +11,9 @@ import java.sql.Statement;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 
+/**
+ * Promotes a verified shadow table using a brief transactional lock and supports rollback.
+ */
 public final class CutoverService {
     private static final String LOCK_TIMEOUT = "SET LOCAL lock_timeout = '2s'";
     private final DatabaseConfig databaseConfig;
@@ -24,6 +27,11 @@ public final class CutoverService {
                 "databaseConfig must not be null");
     }
 
+    /**
+     * Atomically renames the live table aside and promotes the shadow table as the new live table.
+     *
+     * @return the archived table name retained for rollback
+     */
     public String cutover(Connection connection, MigrationRequest request,
                           MigrationMetrics metrics) throws SQLException {
         Objects.requireNonNull(connection, "connection must not be null");

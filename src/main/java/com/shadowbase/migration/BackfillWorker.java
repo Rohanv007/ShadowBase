@@ -15,6 +15,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+/**
+ * Implements stage three by copying existing rows in bounded, keyset-paginated batches.
+ */
 public final class BackfillWorker {
     private static final Logger LOGGER = LoggerFactory.getLogger(BackfillWorker.class);
     private static final long INITIAL_LAST_PROCESSED_ID = Long.MIN_VALUE;
@@ -34,6 +37,11 @@ public final class BackfillWorker {
         return throttleController;
     }
 
+    /**
+     * Copies rows after the last processed primary key while respecting throttle and pause controls.
+     *
+     * @return the last key and aggregate copy/batch counts
+     */
     public BackfillProgress backfill(Connection connection, MigrationRequest request,
                                      List<String> sharedColumnNames, int batchSize)
             throws SQLException, InterruptedException {

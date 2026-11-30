@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 
+/** Generates bounded concurrent PostgreSQL writes for migration demonstrations and tests. */
 public final class TrafficSimulator implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger(TrafficSimulator.class);
     private static final long SHUTDOWN_TIMEOUT_SECONDS = 30;

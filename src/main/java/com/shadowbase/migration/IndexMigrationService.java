@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+/** Builds and validates shadow-table indexes before the migration cutover gate. */
 public final class IndexMigrationService {
     private static final Logger LOGGER = LoggerFactory.getLogger(IndexMigrationService.class);
     private static final String INDEX_QUERY = """

@@ -11,6 +11,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Properties;
 
+/** Loads PostgreSQL connection settings and owns the pooled JDBC data source. */
 public final class DatabaseConfig implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger(DatabaseConfig.class);
     private static final String DEFAULT_DATABASE_URL = "jdbc:postgresql://localhost:5432/shadowbase";

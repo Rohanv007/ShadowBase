@@ -7,6 +7,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
+/**
+ * Thread-safe counters and timings for the four-stage migration pipeline.
+ *
+ * <p>Metrics capture stage transitions, backfill throughput, verification
+ * results, and the cutover lock window for console and log summaries.</p>
+ */
 public final class MigrationMetrics {
     private final Instant startedAt = Instant.now();
     private final long startedAtNanos = System.nanoTime();
@@ -65,8 +71,9 @@ public final class MigrationMetrics {
         return failedSimulatedWrites.get();
     }
 
+    /** Records entry into a provisioning, synchronization, backfill, verification, or cutover phase. */
     public synchronized void transitionTo(MigrationPhase phase) {
-        Objects.requireNonNull(phase, "phase must not be null");
+        Objects.requireNonNull(phase, "Phase must not be null");
         if (endedAt != null) {
             throw new IllegalStateException("Migration metrics are already complete");
         }
@@ -102,6 +109,7 @@ public final class MigrationMetrics {
         addNonNegative(failedSimulatedWrites, count, "count");
     }
 
+    /** Measures only the lock-held swap operation, excluding pre-cutover preparation. */
     public void measureCutoverLock(Runnable lockHeldSwap) {
         Objects.requireNonNull(lockHeldSwap, "lockHeldSwap must not be null");
         transitionTo(MigrationPhase.CUTOVER);
@@ -146,6 +154,7 @@ public final class MigrationMetrics {
         return rowsBackfilled.get() * 1_000_000_000.0 / durationNanos;
     }
 
+    /** Formats a human-readable summary of pipeline progress and measured outcomes. */
     public String formatSummaryReport() {
         String cutoverStatus = cutoverLockDurationMeasured
                 ? cutoverLockDurationMs.get() + " ms"

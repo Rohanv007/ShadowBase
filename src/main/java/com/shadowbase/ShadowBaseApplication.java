@@ -15,6 +15,9 @@ import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 
+/**
+ * Command-line entry point for database checks, migration runs, simulation, and the HTTP service.
+ */
 public final class ShadowBaseApplication {
     private static final Logger LOGGER = LoggerFactory.getLogger(ShadowBaseApplication.class);
 
@@ -101,9 +104,10 @@ public final class ShadowBaseApplication {
             throw new IllegalArgumentException("Usage: ShadowBaseApplication --server [port]");
         }
         int port = args.length == 2 ? parsePort(args[1]) : 8080;
+        MigrationService migrationService = new MigrationService(databaseConfig);
         CountDownLatch shutdown = new CountDownLatch(1);
         try (MigrationHttpServer server = new MigrationHttpServer(
-                alterSql -> migrate(databaseConfig, alterSql), port)) {
+                migrationService::migrate, migrationService.getThrottleController(), port)) {
             Runtime.getRuntime().addShutdownHook(new Thread(shutdown::countDown));
             server.start();
             shutdown.await();

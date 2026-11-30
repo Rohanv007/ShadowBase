@@ -11,9 +11,19 @@ import java.sql.Savepoint;
 import java.sql.Statement;
 import java.util.Objects;
 
+/**
+ * Implements stage one by cloning the live table and applying the requested DDL to its shadow.
+ */
 public final class ShadowTableService {
     private static final Logger LOGGER = LoggerFactory.getLogger(ShadowTableService.class);
 
+    /**
+     * Creates a fresh shadow table and applies the migration's target schema changes.
+     *
+     * @param connection database connection used for provisioning
+     * @param request validated schema migration request
+     * @throws SQLException if cloning or altering the shadow table fails
+     */
     public void provision(Connection connection, MigrationRequest request) throws SQLException {
         Objects.requireNonNull(connection, "connection must not be null");
         MigrationRequest validatedRequest = validateRequest(request);

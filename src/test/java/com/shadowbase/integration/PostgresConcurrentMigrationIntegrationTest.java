@@ -24,6 +24,8 @@ import java.util.concurrent.atomic.AtomicLong;
 
 public final class PostgresConcurrentMigrationIntegrationTest {
     private static final int INITIAL_ROWS = 30_000;
+    private static final int WRITER_COUNT = 3;
+    private static final int READER_COUNT = 2;
     private static final int WRITER_ITERATIONS = 250;
 
     private PostgresConcurrentMigrationIntegrationTest() {
@@ -38,7 +40,7 @@ public final class PostgresConcurrentMigrationIntegrationTest {
         AtomicBoolean readersRunning = new AtomicBoolean(true);
         AtomicLong successfulWrites = new AtomicLong();
         AtomicLong successfulReads = new AtomicLong();
-        ExecutorService workers = Executors.newFixedThreadPool(6);
+        ExecutorService workers = Executors.newFixedThreadPool(WRITER_COUNT + READER_COUNT + 1);
         boolean tableCreated = false;
 
         try (DatabaseConfig databaseConfig = new DatabaseConfig()) {
@@ -48,10 +50,10 @@ public final class PostgresConcurrentMigrationIntegrationTest {
             createSourceTable(databaseConfig, quotedTable);
             tableCreated = true;
 
-            CountDownLatch ready = new CountDownLatch(6);
+            CountDownLatch ready = new CountDownLatch(WRITER_COUNT + READER_COUNT + 1);
             CountDownLatch start = new CountDownLatch(1);
             List<Future<?>> writers = new ArrayList<>();
-            for (int workerId = 0; workerId < 3; workerId++) {
+            for (int workerId = 0; workerId < WRITER_COUNT; workerId++) {
                 int id = workerId;
                 writers.add(workers.submit(() -> {
                     ready.countDown();
@@ -61,7 +63,7 @@ public final class PostgresConcurrentMigrationIntegrationTest {
                 }));
             }
             List<Future<?>> readers = new ArrayList<>();
-            for (int readerId = 0; readerId < 2; readerId++) {
+            for (int readerId = 0; readerId < READER_COUNT; readerId++) {
                 readers.add(workers.submit(() -> {
                     ready.countDown();
                     start.await();
@@ -97,6 +99,12 @@ public final class PostgresConcurrentMigrationIntegrationTest {
             }
             if (successfulWrites.get() == 0 || successfulReads.get() == 0) {
                 throw new AssertionError("Concurrent traffic did not exercise both reads and writes");
+            }
+            long expectedWrites = (long) WRITER_COUNT
+                    * (2L * WRITER_ITERATIONS + WRITER_ITERATIONS - 1L);
+            if (successfulWrites.get() != expectedWrites) {
+                throw new AssertionError("Expected all " + expectedWrites
+                        + " writes to apply, but only " + successfulWrites.get() + " did");
             }
             System.out.printf("PostgreSQL concurrent migration passed: rowsCopied=%d, "
                             + "batches=%d, reads=%d, writes=%d, elapsedMs=%d%n",
@@ -144,17 +152,23 @@ public final class PostgresConcurrentMigrationIntegrationTest {
 
                 update.setString(1, "updated-" + workerId + "-" + iteration);
                 update.setLong(2, existingId);
-                update.executeUpdate();
+                if (update.executeUpdate() != 1) {
+                    throw new AssertionError("Concurrent update did not affect exactly one row");
+                }
                 successfulWrites.incrementAndGet();
 
                 insert.setLong(1, insertedId);
                 insert.setString(2, "inserted-" + workerId + "-" + iteration);
-                insert.executeUpdate();
+                if (insert.executeUpdate() != 1) {
+                    throw new AssertionError("Concurrent insert did not affect exactly one row");
+                }
                 successfulWrites.incrementAndGet();
 
                 if (iteration > 0) {
                     delete.setLong(1, insertedId - 1);
-                    delete.executeUpdate();
+                    if (delete.executeUpdate() != 1) {
+                        throw new AssertionError("Concurrent delete did not affect exactly one row");
+                    }
                     successfulWrites.incrementAndGet();
                 }
                 Thread.sleep(2);

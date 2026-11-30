@@ -10,6 +10,7 @@ import com.shadowbase.simulation.TrafficSimulator;
 import java.sql.SQLException;
 import java.util.Scanner;
 
+/** Interactive operator interface for validating, running, and rolling back migrations. */
 public final class ShadowBaseCli implements AutoCloseable {
     private final DatabaseConfig databaseConfig;
     private final Scanner scanner;

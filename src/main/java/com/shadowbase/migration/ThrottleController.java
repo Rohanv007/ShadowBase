@@ -3,6 +3,7 @@ package com.shadowbase.migration;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
+/** Tunes batch size and pacing in response to backfill latency and supports safe pause/resume. */
 public final class ThrottleController {
     public static final int DEFAULT_BATCH_SIZE = 1_000;
     public static final int MIN_BATCH_SIZE = 100;

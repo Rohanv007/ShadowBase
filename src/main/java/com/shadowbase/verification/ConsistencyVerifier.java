@@ -15,10 +15,16 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+/**
+ * Implements the verification gate by comparing live and shadow row counts and checksums.
+ */
 public final class ConsistencyVerifier {
     private static final Logger LOGGER = LoggerFactory.getLogger(ConsistencyVerifier.class);
     private static final long INITIAL_LAST_VERIFIED_ID = Long.MIN_VALUE;
 
+    /**
+     * Inspects the copied data and fails unless both tables match before cutover.
+     */
     public VerificationResult verify(Connection connection, MigrationRequest request,
                                      List<String> sharedColumnNames, int batchSize)
             throws SQLException {
@@ -32,6 +38,9 @@ public final class ConsistencyVerifier {
         return result;
     }
 
+    /**
+     * Returns row counts and mismatched primary keys without performing a table swap.
+     */
     public VerificationResult inspect(Connection connection, MigrationRequest request,
                                        List<String> sharedColumnNames, int batchSize)
             throws SQLException {

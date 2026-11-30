@@ -15,6 +15,9 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Objects;
 
+/**
+ * Orchestrates shadow provisioning, dual-write, backfill, verification, and optional cutover.
+ */
 public final class MigrationService {
     private static final Logger LOGGER = LoggerFactory.getLogger(MigrationService.class);
     private final DatabaseConfig databaseConfig;
@@ -62,11 +65,17 @@ public final class MigrationService {
         }
     }
 
+    /**
+     * Runs the four migration stages and leaves the verified shadow table ready for cutover.
+     */
     public MigrationResult migrate(String alterSql, MigrationMetrics metrics)
             throws SQLException, InterruptedException {
         return migrate(alterSql, metrics, false);
     }
 
+    /**
+     * Runs all migration stages and promotes the verified shadow table in a transactional cutover.
+     */
     public MigrationResult migrateWithCutover(String alterSql, MigrationMetrics metrics)
             throws SQLException, InterruptedException {
         return migrate(alterSql, metrics, true);

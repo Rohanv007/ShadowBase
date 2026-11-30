@@ -1,7 +1,9 @@
 package com.shadowbase;
 
-import com.shadowbase.migration.MigrationService;
+import com.shadowbase.metrics.MigrationMetrics;
+import com.shadowbase.metrics.MigrationMetricsJsonExporter;
 import com.shadowbase.migration.MigrationService.MigrationResult;
+import com.shadowbase.migration.ThrottleController;
 import com.shadowbase.parser.DdlParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -12,21 +14,39 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
+/** Localhost-only HTTP control plane for migrations and process metrics. */
 public final class MigrationHttpServer implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger(MigrationHttpServer.class);
     private static final int MAX_REQUEST_BYTES = 16_384;
 
     private final HttpServer server;
     private final ExecutorService executor;
+    private final MigrationAction migrationAction;
+    private final ThrottleController throttleController;
+    private final AtomicBoolean migrationActive = new AtomicBoolean();
+    private final AtomicReference<MigrationMetrics> latestMetrics = new AtomicReference<>();
 
     public MigrationHttpServer(MigrationAction migrationAction, int port) throws IOException {
+        this(migrationAction, new ThrottleController(), port);
+    }
+
+    public MigrationHttpServer(MigrationAction migrationAction,
+                               ThrottleController throttleController, int port)
+            throws IOException {
+        this.migrationAction = Objects.requireNonNull(migrationAction,
+                "migrationAction must not be null");
+        this.throttleController = Objects.requireNonNull(throttleController,
+                "throttleController must not be null");
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         executor = Executors.newFixedThreadPool(4);
         server.setExecutor(executor);
-        server.createContext("/", exchange -> handle(exchange, migrationAction));
+        server.createContext("/", this::handle);
     }
 
     public void start() {
@@ -45,12 +65,41 @@ public final class MigrationHttpServer implements AutoCloseable {
         executor.shutdownNow();
     }
 
-    private static void handle(HttpExchange exchange, MigrationAction migrationAction)
-            throws IOException {
+    private void handle(HttpExchange exchange) throws IOException {
         String path = exchange.getRequestURI().getPath();
         String method = exchange.getRequestMethod();
         if ("GET".equals(method) && "/health".equals(path)) {
             respond(exchange, 200, "{\"status\":\"ok\"}");
+            return;
+        }
+        if ("GET".equals(method)
+                && ("/metrics".equals(path) || "/migrations/status".equals(path))) {
+            MigrationMetrics metrics = latestMetrics.get();
+            if (metrics == null) {
+                respond(exchange, 200, "{\"migrationActive\":false,\"paused\":false,"
+                        + "\"phase\":null}");
+            } else {
+                respond(exchange, 200, MigrationMetricsJsonExporter.toJson(
+                        metrics, migrationActive.get(), throttleController.isPaused()));
+            }
+            return;
+        }
+        if ("POST".equals(method) && "/migrations/pause".equals(path)) {
+            if (!migrationActive.get()) {
+                respond(exchange, 409, "{\"error\":\"No migration is running\"}");
+            } else {
+                throttleController.pause();
+                respond(exchange, 200, "{\"status\":\"paused\"}");
+            }
+            return;
+        }
+        if ("POST".equals(method) && "/migrations/resume".equals(path)) {
+            if (!migrationActive.get()) {
+                respond(exchange, 409, "{\"error\":\"No migration is running\"}");
+            } else {
+                throttleController.resume();
+                respond(exchange, 200, "{\"status\":\"resumed\"}");
+            }
             return;
         }
         if (!"POST".equals(method) || !"/migrations".equals(path)) {
@@ -68,9 +117,17 @@ public final class MigrationHttpServer implements AutoCloseable {
         }
 
         String alterSql = new String(requestBody, StandardCharsets.UTF_8).trim();
+        boolean acquiredMigrationSlot = false;
         try {
             DdlParser.parse(alterSql);
-            MigrationResult result = migrationAction.migrate(alterSql);
+            if (!migrationActive.compareAndSet(false, true)) {
+                respond(exchange, 409, "{\"error\":\"A migration is already running\"}");
+                return;
+            }
+            acquiredMigrationSlot = true;
+            MigrationMetrics metrics = new MigrationMetrics();
+            latestMetrics.set(metrics);
+            MigrationResult result = migrationAction.migrate(alterSql, metrics);
             respond(exchange, 200, "{\"status\":\"complete\",\"table\":"
                     + jsonString(result.tableName()) + ",\"shadowTable\":"
                     + jsonString(result.shadowTableName()) + ",\"rowsCopied\":"
@@ -89,6 +146,10 @@ public final class MigrationHttpServer implements AutoCloseable {
             Thread.currentThread().interrupt();
             respond(exchange, 503, "{\"error\":\"Migration was interrupted\"}");
         } finally {
+            if (acquiredMigrationSlot) {
+                throttleController.resume();
+                migrationActive.set(false);
+            }
             exchange.close();
         }
     }
@@ -128,6 +189,7 @@ public final class MigrationHttpServer implements AutoCloseable {
 
     @FunctionalInterface
     public interface MigrationAction {
-        MigrationResult migrate(String alterSql) throws SQLException, InterruptedException;
+        MigrationResult migrate(String alterSql, MigrationMetrics metrics)
+                throws SQLException, InterruptedException;
     }
 }

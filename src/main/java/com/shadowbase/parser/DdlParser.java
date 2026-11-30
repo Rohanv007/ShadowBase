@@ -11,6 +11,12 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * Parses the supported PostgreSQL ALTER TABLE subset into a migration request.
+ *
+ * <p>The resulting request is shared by the provisioning, dual-write, backfill,
+ * and verification stages so each stage uses the same validated schema intent.</p>
+ */
 public final class DdlParser {
     private static final String IDENTIFIER = "(?:[A-Za-z_][A-Za-z0-9_$]*|\"(?:[^\"]|\"\")+\")";
     private static final String TYPE_DECLARATION = IDENTIFIER
@@ -44,6 +50,13 @@ public final class DdlParser {
     private DdlParser() {
     }
 
+    /**
+     * Validates one ALTER TABLE statement and extracts its table, schema actions, and column mapping.
+     *
+     * @param rawSql single supported ALTER TABLE statement
+     * @return normalized migration details for the pipeline
+     * @throws IllegalArgumentException if the statement or any action is unsupported
+     */
     public static MigrationRequest parse(String rawSql) {
         if (rawSql == null || rawSql.isBlank()) {
             throw new IllegalArgumentException("SQL must not be null or blank");

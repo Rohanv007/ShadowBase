@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+/** Immutable, validated DDL intent shared by all migration pipeline stages. */
 public record MigrationRequest(
         String tableName,
         String shadowTableName,

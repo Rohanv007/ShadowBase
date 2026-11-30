@@ -17,6 +17,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+/**
+ * Implements stage two by keeping the shadow table synchronized with live-table writes.
+ */
 public final class TriggerGeneratorService {
     private static final Logger LOGGER = LoggerFactory.getLogger(TriggerGeneratorService.class);
     private static final String COLUMN_QUERY = """
@@ -38,6 +41,9 @@ public final class TriggerGeneratorService {
         return resolveSharedColumns(liveColumns, shadowColumns, liveColumns, validatedRequest);
     }
 
+    /**
+     * Installs PostgreSQL triggers that mirror live inserts, updates, and deletes to the shadow.
+     */
     public void createDualWriteTriggers(Connection connection, MigrationRequest request,
                                         List<String> sharedColumnNames) throws SQLException {
         Objects.requireNonNull(connection, "connection must not be null");
