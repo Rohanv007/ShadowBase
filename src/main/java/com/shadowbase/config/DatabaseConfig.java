@@ -32,6 +32,8 @@ public final class DatabaseConfig implements AutoCloseable {
         hikariConfig.setUsername(username);
         hikariConfig.setPassword(password);
         hikariConfig.setPoolName("shadowbase-pool");
+        hikariConfig.setInitializationFailTimeout(-1);
+        hikariConfig.setConnectionTimeout(5_000);
         dataSource = new HikariDataSource(hikariConfig);
     }
 

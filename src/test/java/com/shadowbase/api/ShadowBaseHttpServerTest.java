@@ -1,0 +1,112 @@
+package com.shadowbase.api;
+
+import com.shadowbase.audit.AuditLogRepository;
+import com.shadowbase.migration.MigrationService.MigrationResult;
+import com.shadowbase.migration.ThrottleController;
+import com.shadowbase.metrics.MigrationPhase;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public final class ShadowBaseHttpServerTest {
+    private ShadowBaseHttpServerTest() {
+    }
+
+    public static void main(String[] args) throws Exception {
+        AtomicBoolean databaseAvailable = new AtomicBoolean(true);
+        String sql = "ALTER TABLE users ADD COLUMN phone VARCHAR(20)";
+        var migration = new AuditLogRepository.MigrationAuditRecord(
+                7, "users", sql, "COMPLETED", 12, 4,
+                Timestamp.from(Instant.parse("2026-01-01T10:00:00Z")),
+                Timestamp.from(Instant.parse("2026-01-01T10:01:00Z")));
+        try (ShadowBaseHttpServer server = new ShadowBaseHttpServer(
+                databaseAvailable::get,
+                limit -> {
+                    assertEquals(20, limit, "history limit");
+                    return List.of(migration);
+                },
+                (alterSql, metrics) -> {
+                    metrics.transitionTo(MigrationPhase.BACKFILLING);
+                    metrics.addBackfilledRows(12);
+                    metrics.addProcessedBatches(3);
+                    metrics.complete();
+                    return new MigrationResult("users", "_shadow_users",
+                            12, 3, true, 30);
+                }, new ThrottleController(), 0)) {
+            server.start();
+            HttpClient client = HttpClient.newHttpClient();
+            String baseUrl = "http://127.0.0.1:" + server.getPort();
+
+            HttpResponse<String> health = get(client, baseUrl + "/api/health");
+            assertEquals(200, health.statusCode(), "healthy response status");
+            assertContains(health.body(), "\"database\":\"connected\"", "health database status");
+            assertContains(health.body(), "\"uptimeMillis\":", "health uptime");
+
+            databaseAvailable.set(false);
+            health = get(client, baseUrl + "/api/health");
+            assertEquals(503, health.statusCode(), "unhealthy response status");
+            assertContains(health.body(), "\"status\":\"unavailable\"", "unhealthy status");
+            databaseAvailable.set(true);
+
+            HttpResponse<String> history = get(client, baseUrl + "/api/history");
+            assertEquals(200, history.statusCode(), "history status");
+            assertContains(history.body(), "\"tableName\":\"users\"", "history table");
+            assertContains(history.body(), "\"cutoverLockMs\":4", "history cutover duration");
+
+            HttpResponse<String> valid = client.send(HttpRequest.newBuilder(
+                            URI.create(baseUrl + "/api/validate"))
+                    .POST(HttpRequest.BodyPublishers.ofString(sql)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, valid.statusCode(), "valid DDL response status");
+            assertContains(valid.body(), "\"tableName\":\"users\"", "parsed table name");
+            assertContains(valid.body(), "\"shadowTableName\":\"_shadow_users\"",
+                    "parsed shadow table");
+
+            HttpResponse<String> invalid = client.send(HttpRequest.newBuilder(
+                            URI.create(baseUrl + "/api/validate"))
+                    .POST(HttpRequest.BodyPublishers.ofString("DROP TABLE users")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(400, invalid.statusCode(), "invalid DDL response status");
+            assertContains(invalid.body(), "\"error\":", "validation error");
+
+            HttpResponse<String> migrationResponse = client.send(HttpRequest.newBuilder(
+                            URI.create(baseUrl + "/migrations"))
+                    .POST(HttpRequest.BodyPublishers.ofString(sql)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, migrationResponse.statusCode(), "legacy migration response status");
+            HttpResponse<String> metrics = get(client, baseUrl + "/api/metrics");
+            assertEquals(200, metrics.statusCode(), "metrics response status");
+            assertContains(metrics.body(), "\"phase\":\"COMPLETED\"", "metrics phase");
+            assertContains(metrics.body(), "\"rowsBackfilled\":12", "metrics rows");
+            assertContains(metrics.body(), "\"batchesProcessed\":3", "metrics batches");
+
+            HttpResponse<String> wrongMethod = get(client, baseUrl + "/api/validate");
+            assertEquals(405, wrongMethod.statusCode(), "wrong method response status");
+        }
+        System.out.println("ShadowBaseHttpServerTest passed");
+    }
+
+    private static HttpResponse<String> get(HttpClient client, String url) throws Exception {
+        return client.send(HttpRequest.newBuilder(URI.create(url)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static void assertContains(String actual, String expected, String description) {
+        if (!actual.contains(expected)) {
+            throw new AssertionError(description + ": expected <" + expected + "> in <" + actual + ">");
+        }
+    }
+
+    private static void assertEquals(Object expected, Object actual, String description) {
+        if (!expected.equals(actual)) {
+            throw new AssertionError(description + ": expected <" + expected + "> but was <"
+                    + actual + ">");
+        }
+    }
+}

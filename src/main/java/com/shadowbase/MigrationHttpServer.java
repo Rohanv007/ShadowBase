@@ -6,6 +6,7 @@ import com.shadowbase.migration.MigrationService.MigrationResult;
 import com.shadowbase.migration.ThrottleController;
 import com.shadowbase.parser.DdlParser;
 import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,6 +40,12 @@ public final class MigrationHttpServer implements AutoCloseable {
     public MigrationHttpServer(MigrationAction migrationAction,
                                ThrottleController throttleController, int port)
             throws IOException {
+        this(migrationAction, throttleController, port, null);
+    }
+
+    public MigrationHttpServer(MigrationAction migrationAction,
+                               ThrottleController throttleController, int port,
+                               HttpHandler apiHandler) throws IOException {
         this.migrationAction = Objects.requireNonNull(migrationAction,
                 "migrationAction must not be null");
         this.throttleController = Objects.requireNonNull(throttleController,
@@ -47,6 +54,9 @@ public final class MigrationHttpServer implements AutoCloseable {
         executor = Executors.newFixedThreadPool(4);
         server.setExecutor(executor);
         server.createContext("/", this::handle);
+        if (apiHandler != null) {
+            server.createContext("/api/", apiHandler);
+        }
     }
 
     public void start() {
@@ -57,6 +67,10 @@ public final class MigrationHttpServer implements AutoCloseable {
 
     public int getPort() {
         return server.getAddress().getPort();
+    }
+
+    public MigrationMetrics getLatestMetrics() {
+        return latestMetrics.get();
     }
 
     @Override

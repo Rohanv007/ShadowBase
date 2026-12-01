@@ -1,5 +1,6 @@
 package com.shadowbase;
 
+import com.shadowbase.api.ShadowBaseHttpServer;
 import com.shadowbase.audit.AuditLogRepository;
 import com.shadowbase.cli.ShadowBaseCli;
 import com.shadowbase.config.DatabaseConfig;
@@ -27,10 +28,11 @@ public final class ShadowBaseApplication {
     public static void main(String[] args)
             throws IOException, SQLException, InterruptedException {
         try (DatabaseConfig databaseConfig = new DatabaseConfig()) {
-            if (!databaseConfig.testConnection()) {
+            boolean startingHttpServer = args.length > 0 && "--server".equals(args[0]);
+            if (!startingHttpServer && !databaseConfig.testConnection()) {
                 throw new SQLException("Database health check failed");
             }
-            LOGGER.info("ShadowBase sandbox startup ready (migration batch size: {})",
+            LOGGER.info("ShadowBase sandbox starting (migration batch size: {})",
                     databaseConfig.getMigrationBatchSize());
             if ((args.length == 1 && "--cli".equals(args[0]))
                     || (args.length == 0 && System.console() != null)) {
@@ -104,10 +106,12 @@ public final class ShadowBaseApplication {
             throw new IllegalArgumentException("Usage: ShadowBaseApplication --server [port]");
         }
         int port = args.length == 2 ? parsePort(args[1]) : 8080;
-        MigrationService migrationService = new MigrationService(databaseConfig);
+        AuditLogRepository auditLogRepository = new AuditLogRepository();
+        MigrationService migrationService =
+                new MigrationService(databaseConfig, auditLogRepository);
         CountDownLatch shutdown = new CountDownLatch(1);
-        try (MigrationHttpServer server = new MigrationHttpServer(
-                migrationService::migrate, migrationService.getThrottleController(), port)) {
+        try (ShadowBaseHttpServer server = new ShadowBaseHttpServer(
+                databaseConfig, auditLogRepository, migrationService, port)) {
             Runtime.getRuntime().addShutdownHook(new Thread(shutdown::countDown));
             server.start();
             shutdown.await();

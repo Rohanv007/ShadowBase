@@ -46,6 +46,7 @@ actual credentials. The default JDBC URL is
 ```text
 src/main/java/com/shadowbase/
 ├── config/       # PostgreSQL JDBC pool and settings
+├── api/          # Embedded REST control-plane endpoints
 ├── metrics/      # Migration phases, thread-safe metrics, and JSON export
 ├── model/        # Immutable migration request
 ├── parser/       # Supported ALTER TABLE parsing and validation
@@ -131,8 +132,13 @@ bound to `127.0.0.1`. The server provides:
 | `POST` | `/migrations/pause` | Pause the active backfill at a batch boundary |
 | `POST` | `/migrations/resume` | Resume the active backfill |
 | `GET` | `/metrics` | JSON snapshot of phase, throughput, row/batch counts, write outcomes, and cutover timing |
+| `GET` | `/api/health` | Database connectivity and service uptime |
+| `GET` | `/api/metrics` | Current migration phase, backfilled rows, batches, and cutover lock time |
+| `GET` | `/api/history` | Recent migration audit records |
+| `POST` | `/api/validate` | Validate a UTF-8 `ALTER TABLE` statement and return parsed metadata |
 
 `POST /migrations` accepts a UTF-8 `ALTER TABLE` statement as plain text.
+`POST /api/validate` accepts the same plain-text SQL payload.
 Migration requests are serialized; a second concurrent request receives
 `409 Conflict`. Pause and resume are only available while a migration is
 active. Metrics remain available after completion until the next migration
