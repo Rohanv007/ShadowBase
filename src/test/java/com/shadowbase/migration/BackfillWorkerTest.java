@@ -3,6 +3,7 @@ package com.shadowbase.migration;
 import com.shadowbase.migration.BackfillWorker.BackfillProgress;
 import com.shadowbase.model.MigrationRequest;
 import com.shadowbase.parser.DdlParser;
+import com.shadowbase.resilience.RetryExecutor;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
@@ -21,6 +22,7 @@ public final class BackfillWorkerTest {
         copiesKeysetPagesAndTracksProgress();
         mapsRenamedColumnsDuringBackfill();
         completesWhenTheSourceTableIsEmpty();
+        retriesTransientInsertFailures();
         System.out.println("BackfillWorkerTest passed");
     }
 
@@ -87,10 +89,33 @@ public final class BackfillWorkerTest {
         assertEquals(1, preparedSql.size(), "empty table query count");
     }
 
+    private static void retriesTransientInsertFailures() throws SQLException, InterruptedException {
+        List<String> preparedSql = new ArrayList<>();
+        Connection connection = connection(preparedSql, new ArrayList<>(),
+                List.of(List.of(1L), List.of()), List.of(1), 1);
+        MigrationRequest request = DdlParser.parse(
+                "ALTER TABLE users ADD COLUMN phone VARCHAR(20)");
+
+        BackfillProgress progress = new BackfillWorker(new ThrottleController(),
+                new RetryExecutor(3, 0)).backfill(connection, request,
+                List.of("id", "username"), 10);
+
+        assertEquals(1L, progress.totalRowsCopied(), "retried batch copied rows");
+        assertEquals(1L, progress.batchCount(), "retried batch count");
+        assertEquals(4, preparedSql.size(), "query preparations including retry");
+    }
+
     private static Connection connection(List<String> preparedSql, List<Long> pageAfterIds,
                                          List<List<Long>> pages, List<Integer> insertCounts) {
+        return connection(preparedSql, pageAfterIds, pages, insertCounts, 0);
+    }
+
+    private static Connection connection(List<String> preparedSql, List<Long> pageAfterIds,
+                                         List<List<Long>> pages, List<Integer> insertCounts,
+                                         int transientInsertFailures) {
         int[] pageIndex = {0};
         int[] insertIndex = {0};
+        int[] failuresRemaining = {transientInsertFailures};
         InvocationHandler connectionHandler = (proxy, method, args) -> {
             if ("prepareStatement".equals(method.getName())) {
                 String sql = (String) args[0];
@@ -115,6 +140,10 @@ public final class BackfillWorkerTest {
                                 yield resultSet(pages.get(pageIndex[0]++));
                             }
                             case "executeUpdate" -> {
+                                if (failuresRemaining[0] > 0) {
+                                    failuresRemaining[0]--;
+                                    throw new SQLException("simulated deadlock", "40P01");
+                                }
                                 if (insertIndex[0] >= insertCounts.size()) {
                                     throw new SQLException("Unexpected extra insert batch");
                                 }

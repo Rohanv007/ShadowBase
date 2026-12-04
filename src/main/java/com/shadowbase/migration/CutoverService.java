@@ -4,6 +4,7 @@ import com.shadowbase.config.DatabaseConfig;
 import com.shadowbase.metrics.MigrationMetrics;
 import com.shadowbase.model.MigrationRequest;
 import com.shadowbase.parser.DdlParser;
+import com.shadowbase.resilience.RetryExecutor;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -17,14 +18,22 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class CutoverService {
     private static final String LOCK_TIMEOUT = "SET LOCAL lock_timeout = '2s'";
     private final DatabaseConfig databaseConfig;
+    private final RetryExecutor retryExecutor;
 
     public CutoverService() {
         this.databaseConfig = null;
+        this.retryExecutor = new RetryExecutor();
     }
 
     public CutoverService(DatabaseConfig databaseConfig) {
+        this(databaseConfig, new RetryExecutor());
+    }
+
+    public CutoverService(DatabaseConfig databaseConfig, RetryExecutor retryExecutor) {
         this.databaseConfig = Objects.requireNonNull(databaseConfig,
                 "databaseConfig must not be null");
+        this.retryExecutor = Objects.requireNonNull(retryExecutor,
+                "retryExecutor must not be null");
     }
 
     /**
@@ -33,7 +42,7 @@ public final class CutoverService {
      * @return the archived table name retained for rollback
      */
     public String cutover(Connection connection, MigrationRequest request,
-                          MigrationMetrics metrics) throws SQLException {
+                          MigrationMetrics metrics) throws SQLException, InterruptedException {
         Objects.requireNonNull(connection, "connection must not be null");
         Objects.requireNonNull(metrics, "metrics must not be null");
         MigrationRequest validatedRequest = validateRequest(request);
@@ -43,9 +52,10 @@ public final class CutoverService {
 
         new IndexMigrationService().validateIndexes(connection, validatedRequest);
         AtomicReference<SQLException> cutoverFailure = new AtomicReference<>();
+        AtomicReference<InterruptedException> interruption = new AtomicReference<>();
         metrics.measureCutoverLock(() -> {
             try {
-                executeTransaction(connection, () -> {
+                retryExecutor.execute(() -> executeTransaction(connection, () -> {
                     try (Statement statement = connection.createStatement()) {
                         statement.execute(LOCK_TIMEOUT);
                         statement.execute("LOCK TABLE " + liveTable + ", " + shadowTable
@@ -60,11 +70,17 @@ public final class CutoverService {
                                 + lastIdentifier(liveTable));
                     }
                     return null;
-                });
+                }));
             } catch (SQLException failure) {
                 cutoverFailure.set(failure);
+            } catch (InterruptedException failure) {
+                interruption.set(failure);
             }
         });
+        if (interruption.get() != null) {
+            Thread.currentThread().interrupt();
+            throw interruption.get();
+        }
         if (cutoverFailure.get() != null) {
             throw cutoverFailure.get();
         }

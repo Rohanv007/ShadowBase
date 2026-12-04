@@ -2,6 +2,7 @@ package com.shadowbase.migration;
 
 import com.shadowbase.model.MigrationRequest;
 import com.shadowbase.parser.DdlParser;
+import com.shadowbase.resilience.RetryExecutor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,14 +24,21 @@ public final class BackfillWorker {
     private static final long INITIAL_LAST_PROCESSED_ID = Long.MIN_VALUE;
     private static final long TARGET_BATCH_LATENCY_MS = 500;
     private final ThrottleController throttleController;
+    private final RetryExecutor retryExecutor;
 
     public BackfillWorker() {
-        this(new ThrottleController());
+        this(new ThrottleController(), new RetryExecutor());
     }
 
     public BackfillWorker(ThrottleController throttleController) {
+        this(throttleController, new RetryExecutor());
+    }
+
+    public BackfillWorker(ThrottleController throttleController, RetryExecutor retryExecutor) {
         this.throttleController = Objects.requireNonNull(throttleController,
                 "throttleController must not be null");
+        this.retryExecutor = Objects.requireNonNull(retryExecutor,
+                "retryExecutor must not be null");
     }
 
     public ThrottleController getThrottleController() {
@@ -89,15 +97,22 @@ public final class BackfillWorker {
             long batchStartNanos = System.nanoTime();
             int batchRows = 0;
             long batchLastId = afterId;
-            try (PreparedStatement pageStatement = connection.prepareStatement(pageSql)) {
-                pageStatement.setLong(1, afterId);
-                pageStatement.setInt(2, currentBatchSize);
-                try (ResultSet results = pageStatement.executeQuery()) {
-                    while (results.next()) {
-                        batchLastId = results.getLong(1);
-                        batchRows++;
+            List<Long> pageIds = retryExecutor.execute(() -> {
+                List<Long> ids = new ArrayList<>();
+                try (PreparedStatement pageStatement = connection.prepareStatement(pageSql)) {
+                    pageStatement.setLong(1, afterId);
+                    pageStatement.setInt(2, currentBatchSize);
+                    try (ResultSet results = pageStatement.executeQuery()) {
+                        while (results.next()) {
+                            ids.add(results.getLong(1));
+                        }
                     }
                 }
+                return ids;
+            });
+            batchRows = pageIds.size();
+            if (batchRows > 0) {
+                batchLastId = pageIds.get(batchRows - 1);
             }
 
             if (batchRows == 0) {
@@ -109,11 +124,13 @@ public final class BackfillWorker {
             }
 
             int copiedRows;
-            try (PreparedStatement insertStatement = connection.prepareStatement(insertSql)) {
-                insertStatement.setLong(1, afterId);
-                insertStatement.setInt(2, currentBatchSize);
-                copiedRows = insertStatement.executeUpdate();
-            }
+            copiedRows = retryExecutor.execute(() -> {
+                try (PreparedStatement insertStatement = connection.prepareStatement(insertSql)) {
+                    insertStatement.setLong(1, afterId);
+                    insertStatement.setInt(2, currentBatchSize);
+                    return insertStatement.executeUpdate();
+                }
+            });
 
             long batchDurationMs = (System.nanoTime() - batchStartNanos) / 1_000_000;
             throttleController.adjustForLatency(batchDurationMs, TARGET_BATCH_LATENCY_MS);

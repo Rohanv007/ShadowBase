@@ -18,15 +18,17 @@ public final class CutoverServiceTest {
     private CutoverServiceTest() {
     }
 
-    public static void main(String[] args) throws SQLException {
+    public static void main(String[] args) throws SQLException, InterruptedException {
         performsTransactionalCutoverAndMeasuresLockTime();
         blocksCutoverWhenAShadowIndexIsInvalid();
         rollbackPreservesTheDisplacedTable();
         rollsBackWhenPromotionFails();
+        retriesTransientLockFailure();
         System.out.println("CutoverServiceTest passed");
     }
 
-    private static void blocksCutoverWhenAShadowIndexIsInvalid() throws SQLException {
+    private static void blocksCutoverWhenAShadowIndexIsInvalid()
+            throws SQLException, InterruptedException {
         List<String> operations = new ArrayList<>();
         try {
             new CutoverService().cutover(connection(operations, null, false), request(),
@@ -41,7 +43,7 @@ public final class CutoverServiceTest {
     }
 
     private static void performsTransactionalCutoverAndMeasuresLockTime()
-            throws SQLException {
+            throws SQLException, InterruptedException {
         List<String> operations = new ArrayList<>();
         MigrationMetrics metrics = new MigrationMetrics();
         String archivedTable = new CutoverService().cutover(
@@ -75,7 +77,7 @@ public final class CutoverServiceTest {
         assertEquals(true, operations.contains("COMMIT"), "rollback commit");
     }
 
-    private static void rollsBackWhenPromotionFails() throws SQLException {
+    private static void rollsBackWhenPromotionFails() throws SQLException, InterruptedException {
         List<String> operations = new ArrayList<>();
         try {
             new CutoverService().cutover(connection(operations,
@@ -92,6 +94,18 @@ public final class CutoverServiceTest {
         }
     }
 
+    private static void retriesTransientLockFailure() throws SQLException, InterruptedException {
+        List<String> operations = new ArrayList<>();
+        String archivedTable = new CutoverService().cutover(
+                connection(operations, null, true, 1), request(), new MigrationMetrics());
+
+        assertEquals("public._old_users", archivedTable, "retried archived table name");
+        assertEquals(2L, operations.stream()
+                .filter(operation -> operation.startsWith("LOCK TABLE")).count(),
+                "lock attempts");
+        assertEquals(true, operations.contains("COMMIT"), "retried cutover commit");
+    }
+
     private static MigrationRequest request() {
         return DdlParser.parse("ALTER TABLE public.users ADD COLUMN phone VARCHAR(20)");
     }
@@ -102,10 +116,20 @@ public final class CutoverServiceTest {
 
     private static Connection connection(List<String> operations, String failingSql,
                                          boolean indexValid) {
+        return connection(operations, failingSql, indexValid, 0);
+    }
+
+    private static Connection connection(List<String> operations, String failingSql,
+                                         boolean indexValid, int transientLockFailures) {
+        int[] lockFailuresRemaining = {transientLockFailures};
         InvocationHandler statementHandler = (proxy, method, args) -> {
             if ("execute".equals(method.getName())) {
                 String sql = (String) args[0];
                 operations.add(sql);
+                if (sql.startsWith("LOCK TABLE") && lockFailuresRemaining[0] > 0) {
+                    lockFailuresRemaining[0]--;
+                    throw new SQLException("simulated lock timeout", "55P03");
+                }
                 if (sql.equals(failingSql)) {
                     throw new SQLException("simulated rename failure");
                 }
