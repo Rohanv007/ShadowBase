@@ -26,6 +26,12 @@ The cutover uses a short transaction with PostgreSQL table locks. The former
 live table is retained for rollback. Locking behavior and guarantees are
 database-specific; this project targets PostgreSQL.
 
+Before provisioning a shadow table, the migration service verifies the live
+table has a single-column `id` primary key and checks for active transactions
+older than 10 seconds. Long-running transactions block migration. Inbound
+foreign keys are reported as warnings for migrations without cutover and block
+rename cutovers until those dependencies are handled.
+
 ## Technology
 
 - Java 25
@@ -51,6 +57,7 @@ src/main/java/com/shadowbase/
 ├── model/        # Immutable migration request
 ├── parser/       # Supported ALTER TABLE parsing and validation
 ├── migration/    # Provisioning, triggers, backfill, indexes, throttle, cutover
+├── validation/   # Pre-migration primary-key, transaction, and FK safety checks
 ├── verification/ # Row counts and checksums before promotion
 ├── simulation/  # Concurrent write workload for demonstrations
 ├── cli/          # Interactive migration and rollback workflow

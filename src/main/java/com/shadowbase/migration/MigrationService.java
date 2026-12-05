@@ -6,6 +6,8 @@ import com.shadowbase.metrics.MigrationMetrics;
 import com.shadowbase.metrics.MigrationPhase;
 import com.shadowbase.model.MigrationRequest;
 import com.shadowbase.parser.DdlParser;
+import com.shadowbase.validation.PreflightChecker;
+import com.shadowbase.validation.PreflightReport;
 import com.shadowbase.verification.ConsistencyVerifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -87,6 +89,14 @@ public final class MigrationService {
         long startNanos = System.nanoTime();
 
         MigrationRequest request = DdlParser.parse(alterSql);
+        PreflightReport preflightReport = PreflightChecker.runChecks(
+                databaseConfig, request, cutover);
+        if (!preflightReport.passed()) {
+            throw new IllegalStateException("Pre-flight checks blocked migration of "
+                    + request.tableName() + ": "
+                    + String.join("; ", preflightReport.blockingIssues()));
+        }
+
         long auditId;
         try (Connection connection = databaseConfig.getConnection()) {
             auditLogRepository.initializeAuditTable(connection);
