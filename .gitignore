@@ -8,6 +8,10 @@ application-local.properties
 # Logs
 *.log
 
+# Local benchmark reports
+reports/*.json
+reports/*.md
+
 # Operating system files
 .DS_Store
 Thumbs.db

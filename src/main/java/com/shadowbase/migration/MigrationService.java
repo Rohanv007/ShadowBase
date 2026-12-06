@@ -138,7 +138,8 @@ public final class MigrationService {
                         request.tableName(), request.shadowTableName(),
                         progress.totalRowsCopied(), progress.batchCount(),
                         verification.isConsistent(),
-                        (System.nanoTime() - startNanos) / 1_000_000);
+                        (System.nanoTime() - startNanos) / 1_000_000,
+                        request, preflightReport);
             }
         } catch (SQLException | InterruptedException | RuntimeException failure) {
             metrics.fail();
@@ -161,6 +162,12 @@ public final class MigrationService {
     }
 
     public record MigrationResult(String tableName, String shadowTableName, long rowsCopied,
-                                  long batches, boolean consistent, long elapsedMillis) {
+                                  long batches, boolean consistent, long elapsedMillis,
+                                  MigrationRequest request, PreflightReport preflightReport) {
+        public MigrationResult(String tableName, String shadowTableName, long rowsCopied,
+                               long batches, boolean consistent, long elapsedMillis) {
+            this(tableName, shadowTableName, rowsCopied, batches, consistent, elapsedMillis,
+                    null, null);
+        }
     }
 }

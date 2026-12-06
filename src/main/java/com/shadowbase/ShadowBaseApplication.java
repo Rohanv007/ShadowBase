@@ -7,11 +7,13 @@ import com.shadowbase.config.DatabaseConfig;
 import com.shadowbase.metrics.MigrationMetrics;
 import com.shadowbase.migration.MigrationService;
 import com.shadowbase.parser.DdlParser;
+import com.shadowbase.report.ReportExporter;
 import com.shadowbase.simulation.TrafficSimulator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
@@ -65,7 +67,7 @@ public final class ShadowBaseApplication {
 
     private static MigrationService.MigrationResult migrate(
             DatabaseConfig databaseConfig, String alterSql)
-            throws SQLException, InterruptedException {
+            throws IOException, SQLException, InterruptedException {
         MigrationMetrics metrics = new MigrationMetrics();
         try {
             return runMigration(databaseConfig, alterSql, metrics);
@@ -76,7 +78,7 @@ public final class ShadowBaseApplication {
 
     private static MigrationService.MigrationResult simulateMigration(
             DatabaseConfig databaseConfig, int writesPerSecond, int workerCount, String alterSql)
-            throws SQLException, InterruptedException {
+            throws IOException, SQLException, InterruptedException {
         MigrationMetrics metrics = new MigrationMetrics();
         String tableName = DdlParser.parse(alterSql).tableName();
         try (TrafficSimulator simulator = new TrafficSimulator(databaseConfig, metrics)) {
@@ -89,14 +91,20 @@ public final class ShadowBaseApplication {
 
     private static MigrationService.MigrationResult runMigration(
             DatabaseConfig databaseConfig, String alterSql, MigrationMetrics metrics)
-            throws SQLException, InterruptedException {
+            throws IOException, SQLException, InterruptedException {
         MigrationService.MigrationResult result =
                 new MigrationService(databaseConfig, new AuditLogRepository())
                         .migrate(alterSql, metrics);
+        Path reportsDirectory = Path.of("reports");
+        Path jsonReport = ReportExporter.exportJsonReport(
+                reportsDirectory, result.request(), metrics);
+        Path markdownReport = ReportExporter.exportMarkdownReport(
+                reportsDirectory, result.request(), metrics, result.preflightReport());
         LOGGER.info("Migration completed for {} -> {}: rowsCopied={}, batches={}, "
-                        + "consistent={}, elapsedMs={}",
+                        + "consistent={}, elapsedMs={}, reports=[{}, {}]",
                 result.tableName(), result.shadowTableName(), result.rowsCopied(),
-                result.batches(), result.consistent(), result.elapsedMillis());
+                result.batches(), result.consistent(), result.elapsedMillis(),
+                jsonReport, markdownReport);
         return result;
     }
 

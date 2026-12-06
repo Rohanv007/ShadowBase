@@ -127,6 +127,10 @@ For the non-cutover pipeline command:
 mvn compile exec:java -Dexec.args="--migrate ALTER TABLE users ADD COLUMN phone VARCHAR(20)"
 ```
 
+Successful `--migrate` and `--simulate` runs write timestamped JSON and Markdown
+benchmark reports to `reports/`. The Markdown report includes preflight warnings
+and blocking issues; generated reports are ignored by Git.
+
 Other entry points include `--simulate <writesPerSecond> <workerCount> "<ALTER
 TABLE ...>"` for concurrent writes and `--server [port]` for the HTTP API,
 bound to `127.0.0.1`. The server provides:
