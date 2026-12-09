@@ -46,6 +46,12 @@ public final class MigrationHttpServer implements AutoCloseable {
     public MigrationHttpServer(MigrationAction migrationAction,
                                ThrottleController throttleController, int port,
                                HttpHandler apiHandler) throws IOException {
+        this(migrationAction, throttleController, port, apiHandler, null);
+    }
+
+    public MigrationHttpServer(MigrationAction migrationAction,
+                               ThrottleController throttleController, int port,
+                               HttpHandler apiHandler, HttpHandler rootHandler) throws IOException {
         this.migrationAction = Objects.requireNonNull(migrationAction,
                 "migrationAction must not be null");
         this.throttleController = Objects.requireNonNull(throttleController,
@@ -53,7 +59,16 @@ public final class MigrationHttpServer implements AutoCloseable {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         executor = Executors.newFixedThreadPool(4);
         server.setExecutor(executor);
-        server.createContext("/", this::handle);
+        server.createContext("/", rootHandler == null
+                ? this::handle
+                : exchange -> {
+                    if ("GET".equals(exchange.getRequestMethod())
+                            && "/".equals(exchange.getRequestURI().getPath())) {
+                        rootHandler.handle(exchange);
+                    } else {
+                        handle(exchange);
+                    }
+                });
         if (apiHandler != null) {
             server.createContext("/api/", apiHandler);
         }

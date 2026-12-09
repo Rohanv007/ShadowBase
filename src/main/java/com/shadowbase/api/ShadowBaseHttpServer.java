@@ -14,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -62,9 +63,32 @@ public final class ShadowBaseHttpServer implements AutoCloseable {
             throws IOException {
         HttpHandler apiHandler = this::handleApiRequest;
         MigrationHttpServer migrationServer = new MigrationHttpServer(
-                migrationAction, throttleController, port, apiHandler);
+                migrationAction, throttleController, port, apiHandler,
+                this::handleDashboardRequest);
         serverReference.set(migrationServer);
         return migrationServer;
+    }
+
+    private void handleDashboardRequest(HttpExchange exchange) throws IOException {
+        try {
+            try (InputStream dashboard = ShadowBaseHttpServer.class
+                    .getResourceAsStream("/web/dashboard.html")) {
+                if (dashboard == null) {
+                    LOGGER.error("Dashboard resource /web/dashboard.html was not found");
+                    respond(exchange, 500, "{\"error\":\"Dashboard is unavailable\"}");
+                    return;
+                }
+                byte[] response = dashboard.readAllBytes();
+                exchange.getResponseHeaders().set("Content-Type",
+                        "text/html; charset=UTF-8");
+                exchange.sendResponseHeaders(200, response.length);
+                try (var output = exchange.getResponseBody()) {
+                    output.write(response);
+                }
+            }
+        } finally {
+            exchange.close();
+        }
     }
 
     public void start() {

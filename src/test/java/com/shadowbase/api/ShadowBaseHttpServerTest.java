@@ -43,6 +43,14 @@ public final class ShadowBaseHttpServerTest {
             HttpClient client = HttpClient.newHttpClient();
             String baseUrl = "http://127.0.0.1:" + server.getPort();
 
+            HttpResponse<String> dashboard = get(client, baseUrl + "/");
+            assertEquals(200, dashboard.statusCode(), "dashboard response status");
+            assertEquals("text/html; charset=UTF-8",
+                    dashboard.headers().firstValue("Content-Type").orElse(""),
+                    "dashboard content type");
+            assertContains(dashboard.body(), "DDL Pre-Flight Validator",
+                    "dashboard validator");
+
             HttpResponse<String> health = get(client, baseUrl + "/api/health");
             assertEquals(200, health.statusCode(), "healthy response status");
             assertContains(health.body(), "\"database\":\"connected\"", "health database status");
