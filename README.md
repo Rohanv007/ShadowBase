@@ -187,6 +187,9 @@ outside a trusted local machine.
 `POST /migrations` and `POST /api/validate` accept the SQL statement as a
 UTF-8 plain-text request body. Migration requests are serialized; a concurrent
 request receives `409 Conflict`. Use the CLI to perform cutover and rollback.
+Typed domain failures return `{"errorCode":"...","message":"..."}` JSON with
+HTTP `400` for unsafe DDL, `409` for pre-flight or consistency blockers, and
+`504` when PostgreSQL aborts a cutover after its lock timeout.
 
 ### Docker Compose sandbox
 

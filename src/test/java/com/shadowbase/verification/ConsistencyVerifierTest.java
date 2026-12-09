@@ -1,5 +1,6 @@
 package com.shadowbase.verification;
 
+import com.shadowbase.exception.ChecksumMismatchException;
 import com.shadowbase.model.MigrationRequest;
 import com.shadowbase.parser.DdlParser;
 
@@ -80,7 +81,9 @@ public final class ConsistencyVerifierTest {
             new ConsistencyVerifier().verify(
                     verifyConnection, request(), List.of("id", "username"), 2);
             throw new AssertionError("Expected verification failure for data drift");
-        } catch (IllegalStateException expected) {
+        } catch (ChecksumMismatchException expected) {
+            assertEquals("CHECKSUM_MISMATCH", expected.getErrorCode(), "mismatch error code");
+            assertEquals(409, expected.getHttpStatusHint(), "mismatch HTTP status");
             assertContains(expected.getMessage(), "liveRowCount=3", "failure summary counts");
             assertContains(expected.getMessage(), "mismatchedRowIds=[25, 31]", "failure summary ids");
         }

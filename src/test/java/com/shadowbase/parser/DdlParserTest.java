@@ -1,5 +1,6 @@
 package com.shadowbase.parser;
 
+import com.shadowbase.exception.UnsafeDdlException;
 import com.shadowbase.model.MigrationRequest;
 
 import java.util.List;
@@ -16,6 +17,7 @@ public final class DdlParserTest {
         derivesShadowTableNameForQualifiedTable();
         rejectsInvalidAndUnsupportedStatements();
         rejectsDestructiveStatements();
+        serializesStructuredErrorJson();
         System.out.println("DdlParserTest passed");
     }
 
@@ -65,26 +67,35 @@ public final class DdlParserTest {
     }
 
     private static void rejectsInvalidAndUnsupportedStatements() {
-        assertIllegalArgument(() -> DdlParser.parse("ALTER TABLE users ADD COLUMN"));
-        assertIllegalArgument(() -> DdlParser.parse("ALTER TABLE users ADD COLUMN phone $$$"));
-        assertIllegalArgument(() -> DdlParser.parse("UPDATE users SET phone = '123'"));
-        assertIllegalArgument(() -> DdlParser.parse("ALTER TABLE users RENAME TO people"));
-        assertIllegalArgument(() -> DdlParser.parse("ALTER TABLE users ADD COLUMN phone TEXT; DROP TABLE users"));
+        assertUnsafeDdl(() -> DdlParser.parse("ALTER TABLE users ADD COLUMN"));
+        assertUnsafeDdl(() -> DdlParser.parse("ALTER TABLE users ADD COLUMN phone $$$"));
+        assertUnsafeDdl(() -> DdlParser.parse("UPDATE users SET phone = '123'"));
+        assertUnsafeDdl(() -> DdlParser.parse("ALTER TABLE users RENAME TO people"));
+        assertUnsafeDdl(() -> DdlParser.parse("ALTER TABLE users ADD COLUMN phone TEXT; DROP TABLE users"));
     }
 
     private static void rejectsDestructiveStatements() {
-        assertIllegalArgument(() -> DdlParser.parse("DROP TABLE users"));
-        assertIllegalArgument(() -> DdlParser.parse("TRUNCATE TABLE users"));
-        assertIllegalArgument(() -> DdlParser.parse("ALTER TABLE users DROP INDEX phone_idx"));
+        assertUnsafeDdl(() -> DdlParser.parse("DROP TABLE users"));
+        assertUnsafeDdl(() -> DdlParser.parse("TRUNCATE TABLE users"));
+        assertUnsafeDdl(() -> DdlParser.parse("ALTER TABLE users DROP INDEX phone_idx"));
     }
 
-    private static void assertIllegalArgument(Runnable action) {
+    private static void assertUnsafeDdl(Runnable action) {
         try {
             action.run();
-        } catch (IllegalArgumentException expected) {
+        } catch (UnsafeDdlException expected) {
+            assertEquals("UNSAFE_DDL", expected.getErrorCode(), "unsafe DDL error code");
+            assertEquals(400, expected.getHttpStatusHint(), "unsafe DDL HTTP status");
             return;
         }
-        throw new AssertionError("Expected IllegalArgumentException");
+        throw new AssertionError("Expected UnsafeDdlException");
+    }
+
+    private static void serializesStructuredErrorJson() {
+        UnsafeDdlException exception = new UnsafeDdlException("Rejected \"DDL\"\nstatement");
+        assertEquals("{\"errorCode\":\"UNSAFE_DDL\","
+                        + "\"message\":\"Rejected \\\"DDL\\\"\\nstatement\"}",
+                exception.toJson(), "structured error JSON");
     }
 
     private static void assertEquals(Object expected, Object actual, String description) {

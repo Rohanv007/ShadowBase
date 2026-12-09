@@ -1,5 +1,6 @@
 package com.shadowbase.verification;
 
+import com.shadowbase.exception.ChecksumMismatchException;
 import com.shadowbase.model.MigrationRequest;
 import com.shadowbase.parser.DdlParser;
 import org.slf4j.Logger;
@@ -29,13 +30,19 @@ public final class ConsistencyVerifier {
                                      List<String> sharedColumnNames, int batchSize)
             throws SQLException {
         VerificationResult result = inspect(connection, request, sharedColumnNames, batchSize);
-        if (!result.isConsistent()) {
-            throw new IllegalStateException("Data consistency verification failed: " + result);
-        }
+        verify(result);
         LOGGER.info("Data consistency verification passed for {} -> {}: liveRows={}, shadowRows={}",
                 request.tableName(), request.shadowTableName(),
                 result.liveRowCount(), result.shadowRowCount());
         return result;
+    }
+
+    public void verify(VerificationResult result) {
+        Objects.requireNonNull(result, "result must not be null");
+        if (!result.isConsistent()) {
+            throw new ChecksumMismatchException(
+                    "Data consistency verification failed: " + result);
+        }
     }
 
     /**

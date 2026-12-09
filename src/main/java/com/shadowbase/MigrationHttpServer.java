@@ -1,5 +1,6 @@
 package com.shadowbase;
 
+import com.shadowbase.exception.ShadowBaseException;
 import com.shadowbase.metrics.MigrationMetrics;
 import com.shadowbase.metrics.MigrationMetricsJsonExporter;
 import com.shadowbase.migration.MigrationService.MigrationResult;
@@ -172,6 +173,8 @@ public final class MigrationHttpServer implements AutoCloseable {
                     + result.rowsCopied() + ",\"batches\":" + result.batches()
                     + ",\"consistent\":" + result.consistent() + ",\"elapsedMillis\":"
                     + result.elapsedMillis() + "}");
+        } catch (ShadowBaseException failure) {
+            respond(exchange, failure.getHttpStatusHint(), failure.toJson());
         } catch (IllegalArgumentException invalidRequest) {
             respond(exchange, 400, "{\"error\":" + jsonString(invalidRequest.getMessage()) + "}");
         } catch (SQLException failure) {

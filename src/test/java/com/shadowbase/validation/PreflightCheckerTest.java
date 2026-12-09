@@ -1,5 +1,6 @@
 package com.shadowbase.validation;
 
+import com.shadowbase.exception.PreflightBlockedException;
 import com.shadowbase.model.MigrationRequest;
 import com.shadowbase.parser.DdlParser;
 
@@ -32,16 +33,18 @@ public final class PreflightCheckerTest {
     }
 
     private static void blocksLongTransactionsAndCutoverForeignKeys() throws Exception {
-        PreflightReport report = PreflightChecker.runChecks(
-                connection(true, List.of(transaction()), List.of(foreignKey())),
-                request(), true);
-
-        assertEquals(false, report.passed(), "blocking catalog result");
-        assertEquals(2, report.blockingIssues().size(), "blocking issue count");
-        assertContains(report.blockingIssues().get(0), "pid=42", "long transaction details");
-        assertContains(report.blockingIssues().get(1), "public.orders",
-                "foreign key dependent table");
-        assertEquals(List.of(), report.warnings(), "warnings for blocking cutover");
+        try {
+            PreflightChecker.runChecks(
+                    connection(true, List.of(transaction()), List.of(foreignKey())),
+                    request(), true);
+            throw new AssertionError("Expected blocking pre-flight checks to fail");
+        } catch (PreflightBlockedException expected) {
+            assertEquals("PREFLIGHT_BLOCKED", expected.getErrorCode(), "blocking error code");
+            assertEquals(409, expected.getHttpStatusHint(), "blocking HTTP status");
+            assertContains(expected.getMessage(), "pid=42", "long transaction details");
+            assertContains(expected.getMessage(), "public.orders",
+                    "foreign key dependent table");
+        }
     }
 
     private static void warnsAboutForeignKeysWithoutCutover() throws Exception {
@@ -58,7 +61,9 @@ public final class PreflightCheckerTest {
         try {
             PreflightChecker.runChecks(connection(false, List.of(), List.of()), request(), false);
             throw new AssertionError("Expected missing id primary key to fail");
-        } catch (IllegalStateException expected) {
+        } catch (PreflightBlockedException expected) {
+            assertEquals("PREFLIGHT_BLOCKED", expected.getErrorCode(), "missing key error code");
+            assertEquals(409, expected.getHttpStatusHint(), "missing key HTTP status");
             assertContains(expected.getMessage(), "PRIMARY KEY on id",
                     "missing primary key error");
         }

@@ -204,7 +204,7 @@
           body: byId("ddl").value
         });
         const payload = await response.json();
-        if (!response.ok) throw new Error(payload.error || `Validation failed (HTTP ${response.status})`);
+        if (!response.ok) throw new Error(payload.message || payload.error || `Validation failed (HTTP ${response.status})`);
         result.className = "result success";
         result.textContent = `Safe to proceed: ${payload.tableName} → ${payload.shadowTableName}`;
         const details = document.createElement("pre");

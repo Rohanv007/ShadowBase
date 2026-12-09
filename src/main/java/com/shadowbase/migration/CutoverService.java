@@ -1,6 +1,7 @@
 package com.shadowbase.migration;
 
 import com.shadowbase.config.DatabaseConfig;
+import com.shadowbase.exception.CutoverTimeoutException;
 import com.shadowbase.metrics.MigrationMetrics;
 import com.shadowbase.model.MigrationRequest;
 import com.shadowbase.parser.DdlParser;
@@ -82,7 +83,13 @@ public final class CutoverService {
             throw interruption.get();
         }
         if (cutoverFailure.get() != null) {
-            throw cutoverFailure.get();
+            SQLException failure = cutoverFailure.get();
+            if ("55P03".equals(failure.getSQLState())) {
+                throw new CutoverTimeoutException("Cutover lock_timeout aborted the swap of "
+                        + liveTable + " and " + shadowTable
+                        + "; the transaction was rolled back safely", failure);
+            }
+            throw failure;
         }
         return archivedTable;
     }

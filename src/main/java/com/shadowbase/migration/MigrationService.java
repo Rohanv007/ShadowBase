@@ -2,6 +2,7 @@ package com.shadowbase.migration;
 
 import com.shadowbase.audit.AuditLogRepository;
 import com.shadowbase.config.DatabaseConfig;
+import com.shadowbase.exception.PreflightBlockedException;
 import com.shadowbase.metrics.MigrationMetrics;
 import com.shadowbase.metrics.MigrationPhase;
 import com.shadowbase.model.MigrationRequest;
@@ -92,7 +93,7 @@ public final class MigrationService {
         PreflightReport preflightReport = PreflightChecker.runChecks(
                 databaseConfig, request, cutover);
         if (!preflightReport.passed()) {
-            throw new IllegalStateException("Pre-flight checks blocked migration of "
+            throw new PreflightBlockedException("Pre-flight checks blocked migration of "
                     + request.tableName() + ": "
                     + String.join("; ", preflightReport.blockingIssues()));
         }
@@ -118,14 +119,11 @@ public final class MigrationService {
                 metrics.addBackfilledRows(progress.totalRowsCopied());
                 metrics.addProcessedBatches(progress.batchCount());
                 metrics.transitionTo(MigrationPhase.VERIFYING);
-                ConsistencyVerifier.VerificationResult verification =
-                        new ConsistencyVerifier().inspect(
-                                connection, request, sharedColumns, batchSize);
+                ConsistencyVerifier verifier = new ConsistencyVerifier();
+                ConsistencyVerifier.VerificationResult verification = verifier.inspect(
+                        connection, request, sharedColumns, batchSize);
                 metrics.addVerificationMismatches(verification.mismatchedRowIds().size());
-                if (!verification.isConsistent()) {
-                    throw new IllegalStateException(
-                            "Data consistency verification failed: " + verification);
-                }
+                verifier.verify(verification);
                 LOGGER.info("Data consistency verification passed for {} -> {}: "
                                 + "liveRows={}, shadowRows={}",
                         request.tableName(), request.shadowTableName(),

@@ -1,6 +1,7 @@
 package com.shadowbase.validation;
 
 import com.shadowbase.config.DatabaseConfig;
+import com.shadowbase.exception.PreflightBlockedException;
 import com.shadowbase.model.MigrationRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,7 +79,7 @@ public final class PreflightChecker {
      * @param willCutOver whether the migration will rename/promote the shadow table
      * @return the warnings and blocking issues found
      * @throws SQLException if PostgreSQL catalog inspection fails
-     * @throws IllegalStateException if the live table has no single-column {@code id} primary key
+     * @throws PreflightBlockedException if catalog state makes the migration unsafe
      */
     public static PreflightReport runChecks(DatabaseConfig databaseConfig,
                                             MigrationRequest request,
@@ -97,7 +98,7 @@ public final class PreflightChecker {
      * @param willCutOver whether the migration will rename/promote the shadow table
      * @return the warnings and blocking issues found
      * @throws SQLException if PostgreSQL catalog inspection fails
-     * @throws IllegalStateException if the live table has no single-column {@code id} primary key
+     * @throws PreflightBlockedException if catalog state makes the migration unsafe
      */
     public static PreflightReport runChecks(Connection connection, MigrationRequest request,
                                             boolean willCutOver) throws SQLException {
@@ -106,7 +107,7 @@ public final class PreflightChecker {
 
         TableIdentity table = resolveTable(connection, request.tableName());
         if (!hasIdPrimaryKey(connection, request.tableName())) {
-            throw new IllegalStateException("Pre-flight check failed: table "
+            throw new PreflightBlockedException("Pre-flight check failed: table "
                     + request.tableName()
                     + " must have an active single-column PRIMARY KEY on id for keyset pagination");
         }
@@ -123,6 +124,10 @@ public final class PreflightChecker {
             LOGGER.error("Pre-flight blocker for {}: {}", request.tableName(), blockingIssue);
         }
 
+        if (!blockingIssues.isEmpty()) {
+            throw new PreflightBlockedException("Pre-flight checks blocked migration of "
+                    + request.tableName() + ": " + String.join("; ", blockingIssues));
+        }
         return new PreflightReport(blockingIssues.isEmpty(), warnings, blockingIssues);
     }
 
@@ -132,7 +137,7 @@ public final class PreflightChecker {
             statement.setString(1, tableName);
             try (ResultSet results = statement.executeQuery()) {
                 if (!results.next()) {
-                    throw new IllegalStateException(
+                    throw new PreflightBlockedException(
                             "Pre-flight check failed: table " + tableName
                                     + " does not exist or is not a table in the current search path");
                 }

@@ -1,5 +1,6 @@
 package com.shadowbase;
 
+import com.shadowbase.exception.UnsafeDdlException;
 import com.shadowbase.metrics.MigrationMetrics;
 import com.shadowbase.metrics.MigrationPhase;
 import com.shadowbase.migration.CutoverService;
@@ -43,7 +44,7 @@ public final class FullLifecycleIntegrationTest {
                 "ALTER TABLE public.users ADD COLUMN phone VARCHAR(20)");
         assertEquals("public.users", request.tableName(), "parsed live table");
         assertEquals("public._shadow_users", request.shadowTableName(), "parsed shadow table");
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(UnsafeDdlException.class,
                 () -> DdlParser.parse("ALTER TABLE users ADD COLUMN phone TEXT; DROP TABLE users"),
                 "multiple statements must be rejected");
 

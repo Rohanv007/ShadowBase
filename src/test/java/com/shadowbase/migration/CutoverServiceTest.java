@@ -1,5 +1,6 @@
 package com.shadowbase.migration;
 
+import com.shadowbase.exception.CutoverTimeoutException;
 import com.shadowbase.metrics.MigrationMetrics;
 import com.shadowbase.model.MigrationRequest;
 import com.shadowbase.parser.DdlParser;
@@ -24,6 +25,7 @@ public final class CutoverServiceTest {
         rollbackPreservesTheDisplacedTable();
         rollsBackWhenPromotionFails();
         retriesTransientLockFailure();
+        mapsExhaustedLockTimeoutToDomainFailure();
         System.out.println("CutoverServiceTest passed");
     }
 
@@ -104,6 +106,22 @@ public final class CutoverServiceTest {
                 .filter(operation -> operation.startsWith("LOCK TABLE")).count(),
                 "lock attempts");
         assertEquals(true, operations.contains("COMMIT"), "retried cutover commit");
+    }
+
+    private static void mapsExhaustedLockTimeoutToDomainFailure()
+            throws SQLException, InterruptedException {
+        List<String> operations = new ArrayList<>();
+        try {
+            new CutoverService().cutover(
+                    connection(operations, null, true, 10), request(), new MigrationMetrics());
+            throw new AssertionError("Expected exhausted lock timeout to fail cutover");
+        } catch (CutoverTimeoutException expected) {
+            assertEquals("CUTOVER_TIMEOUT", expected.getErrorCode(), "timeout error code");
+            assertEquals(504, expected.getHttpStatusHint(), "timeout HTTP status");
+            assertEquals(true, expected.getMessage().contains("rolled back safely"),
+                    "timeout rollback message");
+        }
+        assertEquals(true, operations.contains("ROLLBACK"), "timed-out cutover rollback");
     }
 
     private static MigrationRequest request() {

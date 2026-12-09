@@ -1,5 +1,6 @@
 package com.shadowbase.parser;
 
+import com.shadowbase.exception.UnsafeDdlException;
 import com.shadowbase.model.MigrationRequest;
 
 import java.util.ArrayList;
@@ -55,11 +56,11 @@ public final class DdlParser {
      *
      * @param rawSql single supported ALTER TABLE statement
      * @return normalized migration details for the pipeline
-     * @throws IllegalArgumentException if the statement or any action is unsupported
+     * @throws UnsafeDdlException if the statement or any action is unsupported
      */
     public static MigrationRequest parse(String rawSql) {
         if (rawSql == null || rawSql.isBlank()) {
-            throw new IllegalArgumentException("SQL must not be null or blank");
+            throw new UnsafeDdlException("SQL must not be null or blank");
         }
 
         String statement = rawSql.trim();
@@ -67,15 +68,15 @@ public final class DdlParser {
             statement = statement.substring(0, statement.length() - 1).trim();
         }
         if (statement.indexOf(';') >= 0) {
-            throw new IllegalArgumentException("Only one SQL statement is supported");
+            throw new UnsafeDdlException("Only one SQL statement is supported");
         }
         if (statement.contains("--") || statement.contains("/*") || statement.contains("*/")) {
-            throw new IllegalArgumentException("SQL comments are not supported");
+            throw new UnsafeDdlException("SQL comments are not supported");
         }
 
         Matcher alterMatcher = ALTER_TABLE.matcher(statement);
         if (!alterMatcher.matches()) {
-            throw new IllegalArgumentException("Expected ALTER TABLE <table_name> <action>");
+            throw new UnsafeDdlException("Expected ALTER TABLE <table_name> <action>");
         }
 
         String tableName = alterMatcher.group("table").replaceAll("\\s*\\.\\s*", ".");
@@ -103,7 +104,7 @@ public final class DdlParser {
                 continue;
             }
 
-            throw new IllegalArgumentException(
+            throw new UnsafeDdlException(
                     "Only ADD COLUMN, DROP COLUMN, RENAME COLUMN, and ALTER COLUMN TYPE actions "
                             + "are supported");
         }
@@ -143,7 +144,8 @@ public final class DdlParser {
                 parenthesesDepth++;
             } else if (current == ')') {
                 if (--parenthesesDepth < 0) {
-                    throw new IllegalArgumentException("Unbalanced parentheses in ALTER TABLE actions");
+                    throw new UnsafeDdlException(
+                            "Unbalanced parentheses in ALTER TABLE actions");
                 }
             } else if (current == ',' && parenthesesDepth == 0) {
                 addAction(actions, alterClause.substring(actionStart, index));
@@ -152,7 +154,8 @@ public final class DdlParser {
         }
 
         if (parenthesesDepth != 0 || inQuotedIdentifier || inStringLiteral) {
-            throw new IllegalArgumentException("Unterminated quoted value or parentheses in ALTER TABLE actions");
+            throw new UnsafeDdlException(
+                    "Unterminated quoted value or parentheses in ALTER TABLE actions");
         }
         addAction(actions, alterClause.substring(actionStart));
         return List.copyOf(actions);
@@ -161,7 +164,7 @@ public final class DdlParser {
     private static void addAction(List<String> actions, String action) {
         String trimmed = action.trim();
         if (trimmed.isEmpty()) {
-            throw new IllegalArgumentException("ALTER TABLE actions must not be empty");
+            throw new UnsafeDdlException("ALTER TABLE actions must not be empty");
         }
         actions.add(trimmed);
     }

@@ -1,6 +1,8 @@
 package com.shadowbase.api;
 
 import com.shadowbase.audit.AuditLogRepository;
+import com.shadowbase.exception.CutoverTimeoutException;
+import com.shadowbase.exception.PreflightBlockedException;
 import com.shadowbase.migration.MigrationService.MigrationResult;
 import com.shadowbase.migration.ThrottleController;
 import com.shadowbase.metrics.MigrationPhase;
@@ -9,6 +11,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -32,6 +35,15 @@ public final class ShadowBaseHttpServerTest {
                     return List.of(migration);
                 },
                 (alterSql, metrics) -> {
+                    if (alterSql.contains("preflight_blocked")) {
+                        throw new PreflightBlockedException(
+                                "Pre-flight checks blocked this migration");
+                    }
+                    if (alterSql.contains("cutover_timeout")) {
+                        throw new CutoverTimeoutException(
+                                "Cutover timed out and rolled back safely",
+                                new SQLException("lock timed out", "55P03"));
+                    }
                     metrics.transitionTo(MigrationPhase.BACKFILLING);
                     metrics.addBackfilledRows(12);
                     metrics.addProcessedBatches(3);
@@ -81,7 +93,9 @@ public final class ShadowBaseHttpServerTest {
                     .POST(HttpRequest.BodyPublishers.ofString("DROP TABLE users")).build(),
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(400, invalid.statusCode(), "invalid DDL response status");
-            assertContains(invalid.body(), "\"error\":", "validation error");
+            assertContains(invalid.body(), "\"errorCode\":\"UNSAFE_DDL\"",
+                    "validation error code");
+            assertContains(invalid.body(), "\"message\":", "validation error message");
 
             HttpResponse<String> migrationResponse = client.send(HttpRequest.newBuilder(
                             URI.create(baseUrl + "/migrations"))
@@ -94,6 +108,18 @@ public final class ShadowBaseHttpServerTest {
             assertContains(metrics.body(), "\"rowsBackfilled\":12", "metrics rows");
             assertContains(metrics.body(), "\"batchesProcessed\":3", "metrics batches");
 
+            HttpResponse<String> blocked = post(client, baseUrl + "/migrations",
+                    "ALTER TABLE preflight_blocked ADD COLUMN phone VARCHAR(20)");
+            assertEquals(409, blocked.statusCode(), "pre-flight HTTP status");
+            assertContains(blocked.body(), "\"errorCode\":\"PREFLIGHT_BLOCKED\"",
+                    "pre-flight error code");
+
+            HttpResponse<String> timedOut = post(client, baseUrl + "/migrations",
+                    "ALTER TABLE cutover_timeout ADD COLUMN phone VARCHAR(20)");
+            assertEquals(504, timedOut.statusCode(), "cutover timeout HTTP status");
+            assertContains(timedOut.body(), "\"errorCode\":\"CUTOVER_TIMEOUT\"",
+                    "cutover timeout error code");
+
             HttpResponse<String> wrongMethod = get(client, baseUrl + "/api/validate");
             assertEquals(405, wrongMethod.statusCode(), "wrong method response status");
         }
@@ -102,6 +128,13 @@ public final class ShadowBaseHttpServerTest {
 
     private static HttpResponse<String> get(HttpClient client, String url) throws Exception {
         return client.send(HttpRequest.newBuilder(URI.create(url)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static HttpResponse<String> post(HttpClient client, String url, String body)
+            throws Exception {
+        return client.send(HttpRequest.newBuilder(URI.create(url))
+                        .POST(HttpRequest.BodyPublishers.ofString(body)).build(),
                 HttpResponse.BodyHandlers.ofString());
     }
 

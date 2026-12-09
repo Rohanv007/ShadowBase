@@ -3,6 +3,7 @@ package com.shadowbase.api;
 import com.shadowbase.MigrationHttpServer;
 import com.shadowbase.audit.AuditLogRepository;
 import com.shadowbase.config.DatabaseConfig;
+import com.shadowbase.exception.ShadowBaseException;
 import com.shadowbase.metrics.MigrationMetrics;
 import com.shadowbase.migration.MigrationService;
 import com.shadowbase.migration.ThrottleController;
@@ -129,6 +130,8 @@ public final class ShadowBaseHttpServer implements AutoCloseable {
             } else {
                 respond(exchange, 404, "{\"error\":\"Not found\"}");
             }
+        } catch (ShadowBaseException failure) {
+            respond(exchange, failure.getHttpStatusHint(), failure.toJson());
         } finally {
             exchange.close();
         }

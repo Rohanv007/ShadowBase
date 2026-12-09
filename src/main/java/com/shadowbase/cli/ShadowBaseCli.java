@@ -1,6 +1,7 @@
 package com.shadowbase.cli;
 
 import com.shadowbase.config.DatabaseConfig;
+import com.shadowbase.exception.ShadowBaseException;
 import com.shadowbase.metrics.MigrationMetrics;
 import com.shadowbase.migration.CutoverService;
 import com.shadowbase.migration.MigrationService;
@@ -47,7 +48,8 @@ public final class ShadowBaseCli implements AutoCloseable {
                     case "5" -> running = false;
                     default -> System.out.println("Choose an option from 1 to 5.");
                 }
-            } catch (SQLException | IllegalArgumentException | IllegalStateException failure) {
+            } catch (SQLException | ShadowBaseException
+                     | IllegalArgumentException | IllegalStateException failure) {
                 System.out.println("Operation failed: " + failure.getMessage());
             } catch (InterruptedException interruption) {
                 Thread.currentThread().interrupt();
