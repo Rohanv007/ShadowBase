@@ -52,11 +52,20 @@ public final class MigrationHttpServer implements AutoCloseable {
     public MigrationHttpServer(MigrationAction migrationAction,
                                ThrottleController throttleController, int port,
                                HttpHandler apiHandler, HttpHandler rootHandler) throws IOException {
+        this(migrationAction, throttleController, port, apiHandler, rootHandler,
+                new InetSocketAddress("127.0.0.1", port));
+    }
+
+    public MigrationHttpServer(MigrationAction migrationAction,
+                               ThrottleController throttleController, int port,
+                               HttpHandler apiHandler, HttpHandler rootHandler,
+                               InetSocketAddress bindAddress) throws IOException {
         this.migrationAction = Objects.requireNonNull(migrationAction,
                 "migrationAction must not be null");
         this.throttleController = Objects.requireNonNull(throttleController,
                 "throttleController must not be null");
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        server = HttpServer.create(Objects.requireNonNull(bindAddress,
+                "bindAddress must not be null"), 0);
         executor = Executors.newFixedThreadPool(4);
         server.setExecutor(executor);
         server.createContext("/", rootHandler == null

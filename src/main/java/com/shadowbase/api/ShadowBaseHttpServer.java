@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -62,9 +63,14 @@ public final class ShadowBaseHttpServer implements AutoCloseable {
                                              ThrottleController throttleController, int port)
             throws IOException {
         HttpHandler apiHandler = this::handleApiRequest;
+        String bindAddress = System.getenv("HTTP_BIND_ADDRESS");
+        if (bindAddress == null || bindAddress.isBlank()) {
+            bindAddress = "127.0.0.1";
+        }
         MigrationHttpServer migrationServer = new MigrationHttpServer(
                 migrationAction, throttleController, port, apiHandler,
-                this::handleDashboardRequest);
+                this::handleDashboardRequest,
+                new InetSocketAddress(bindAddress.trim(), port));
         serverReference.set(migrationServer);
         return migrationServer;
     }

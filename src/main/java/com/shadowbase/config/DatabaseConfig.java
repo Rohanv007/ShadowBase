@@ -22,7 +22,7 @@ public final class DatabaseConfig implements AutoCloseable {
     public DatabaseConfig() {
         Properties properties = loadProperties();
         String databaseUrl = getValue(properties, "db.url", "DB_URL", DEFAULT_DATABASE_URL);
-        String username = getRequiredValue(properties, "db.username", "DB_USERNAME");
+        String username = getRequiredValue(properties, "db.username", "DB_USER", "DB_USERNAME");
         String password = getRequiredValue(properties, "db.password", "DB_PASSWORD");
         migrationBatchSize = parseBatchSize(
                 getValue(properties, "migration.batch.size", "MIGRATION_BATCH_SIZE", "1000"));
@@ -86,13 +86,21 @@ public final class DatabaseConfig implements AutoCloseable {
         return propertyValue == null || propertyValue.isBlank() ? defaultValue : propertyValue.trim();
     }
 
-    private static String getRequiredValue(Properties properties, String propertyName, String environmentName) {
-        String value = getValue(properties, propertyName, environmentName, null);
-        if (value == null) {
-            throw new IllegalStateException("Set " + propertyName + " in application.properties or "
-                    + environmentName + " in the environment");
+    private static String getRequiredValue(Properties properties, String propertyName,
+                                           String... environmentNames) {
+        for (String environmentName : environmentNames) {
+            String environmentValue = System.getenv(environmentName);
+            if (environmentValue != null && !environmentValue.isBlank()) {
+                return environmentValue.trim();
+            }
         }
-        return value;
+
+        String propertyValue = properties.getProperty(propertyName);
+        if (propertyValue == null || propertyValue.isBlank()) {
+            throw new IllegalStateException("Set " + propertyName + " in application.properties or "
+                    + String.join(" or ", environmentNames) + " in the environment");
+        }
+        return propertyValue.trim();
     }
 
     private static int parseBatchSize(String value) {

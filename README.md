@@ -188,6 +188,18 @@ outside a trusted local machine.
 UTF-8 plain-text request body. Migration requests are serialized; a concurrent
 request receives `409 Conflict`. Use the CLI to perform cutover and rollback.
 
+### Docker Compose sandbox
+
+Start the application and its PostgreSQL 16 database with Docker Compose:
+
+```powershell
+docker compose up --build
+```
+
+Open the dashboard at <http://localhost:8080/>. Stop the sandbox with
+`docker compose down`. The Compose database credentials are for local review
+only; the unauthenticated control plane should not be exposed publicly.
+
 ## Tests and reports
 
 The test sources are standalone Java harnesses. Compile all test sources with

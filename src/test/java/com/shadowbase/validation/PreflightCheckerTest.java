@@ -50,7 +50,7 @@ public final class PreflightCheckerTest {
 
         assertEquals(true, report.passed(), "non-cutover result");
         assertEquals(1, report.warnings().size(), "foreign key warning count");
-        assertContains(report.warnings().getFirst(), "verify the dependency",
+        assertContains(report.warnings().get(0), "verify the dependency",
                 "foreign key warning guidance");
     }
 

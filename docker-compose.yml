@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: shadowbase
+      POSTGRES_USER: shadowbase
+      POSTGRES_PASSWORD: shadowbase
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shadowbase -d shadowbase"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    networks:
+      - shadowbase-network
+
+  shadowbase:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/shadowbase
+      DB_USER: shadowbase
+      DB_PASSWORD: shadowbase
+      HTTP_BIND_ADDRESS: 0.0.0.0
+    ports:
+      - "8080:8080"
+    networks:
+      - shadowbase-network
+
+networks:
+  shadowbase-network:
+    driver: bridge
