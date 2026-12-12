@@ -1,14 +1,10 @@
-name: CI
+﻿name: ShadowBase CI
 
 on:
   push:
-    branches:
-      - rohan
-      - main
+    branches: [ rohan, main ]
   pull_request:
-    branches:
-      - rohan
-      - main
+    branches: [ rohan, main ]
 
 jobs:
   build-and-test:
@@ -23,27 +19,28 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U shadowbase -d shadowbase"
+          --health-cmd pg_isready
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
           java-version: '17'
-          cache: maven
-      - name: Run Maven tests
-        run: mvn clean test
+          distribution: 'temurin'
+          cache: 'maven'
+      - name: Run Maven Tests
         env:
           DB_URL: jdbc:postgresql://localhost:5432/shadowbase
           DB_USER: shadowbase
           DB_PASSWORD: shadowbase
+        run: mvn clean test
 
   docker-verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build Docker image
+      - name: Verify Docker Build
         run: docker build -t shadowbase:ci .
