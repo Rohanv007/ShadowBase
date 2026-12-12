@@ -1,3 +1,5 @@
+![CI](https://github.com/Rohanv007/ShadowBase/actions/workflows/ci.yml/badge.svg?branch=rohan)
+
 # ShadowBase
 
 ShadowBase is a Java and PostgreSQL sandbox for practicing online schema
