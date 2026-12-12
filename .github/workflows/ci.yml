@@ -1,4 +1,4 @@
-﻿name: ShadowBase CI
+name: ShadowBase CI
 
 on:
   push:
